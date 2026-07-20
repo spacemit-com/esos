@@ -171,6 +171,10 @@
 	status = "okay";
 };
 
+&rpmi_cppc {
+	status = "okay";
+};
+
 &regulators {
 	pvin: pvin {
 		compatible = "regulator-fixed";
