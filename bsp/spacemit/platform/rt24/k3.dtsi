@@ -792,6 +792,12 @@
 				reg = <0x0 0x0>;
 				status = "okay";
 			};
+
+			rpmi_cppc: rpmi-cppc@19 {
+				compatible = "k3-os0-rpmi-cppc";
+				reg = <0x0 0x0>;
+				status = "disabled";
+			};
 		};
 
 		eth0: ethernet@20000000 {

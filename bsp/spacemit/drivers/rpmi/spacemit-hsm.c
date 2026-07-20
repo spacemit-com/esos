@@ -298,6 +298,9 @@ static rt_int32_t spacemit_rpmi_register_hsm_service(void *con, struct rpmi_cont
 		}
 	}
 
+	/* publish the hsm instance so dependent groups (e.g. CPPC) can reuse it */
+	config->hsm = hsm;
+
 	return 0;
 }
 
