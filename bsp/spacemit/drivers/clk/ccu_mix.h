@@ -14,6 +14,18 @@
 
 #define SPACEMIT_CLK_GATE_NEED_DELAY BIT(0)
 
+/*
+ * ccu-private divider flags, carried in the same _flags word as the standard
+ * CLK_* framework flags (bit ranges do not overlap: CLK_* use low bits,
+ * CLK_DIVIDER_* use bits 0..7, these use the top bits). Ported from linux
+ * drivers/clk/spacemit/ccu_common.h.
+ */
+/* The maximum divisor (0xF) is invalid to the 4-bit divider in PMUAP base */
+#define CCU_DIV_4BIT_NO_0F_FLAG		BIT(30)
+/* Some dividers in PMUAP are only valid for the first four clock sources */
+#define CCU_DIV_VALID_FIRST4_SRC_FLAG	BIT(29)
+#define CCU_DIV_VALID_SRC_MAX		4
+
 struct ccu_gate_config {
 	rt_uint32_t		gate_mask;
 	rt_uint32_t		val_enable;
@@ -144,7 +156,7 @@ struct ccu_mix {
 #define SPACEMIT_CCU_DIV(_struct, _name, _parent, _base_type, _reg,	\
 			 _shift, _width, _flags)		\
 	struct ccu_mix _struct = {				\
-		.div = CCU_DIV_INIT(_shift, _width, NULL, 0),	 \
+		.div = CCU_DIV_INIT(_shift, _width, NULL, _flags),	 \
 		.common = { 					\
 			.reg_ctrl = _reg, 			\
 			.base_type = _base_type,		\
@@ -198,7 +210,7 @@ struct ccu_mix {
 			      _shift, _width, _gate_mask, _val_enable, _val_disable, _flags)	\
 	struct ccu_mix _struct = {				\
 		.gate = CCU_GATE_INIT(_gate_mask, _val_enable, _val_disable, 0),	\
-		.div = CCU_DIV_INIT(_shift, _width, NULL, 0),	\
+		.div = CCU_DIV_INIT(_shift, _width, NULL, _flags),	\
 		.common = { 					\
 			.reg_ctrl = _reg, 			\
 			.base_type = _base_type,		\
@@ -218,7 +230,7 @@ struct ccu_mix {
 				  _val_disable, _flags)			\
 	struct ccu_mix _struct = {					\
 		.gate = CCU_GATE_INIT(_gate_mask, _val_enable, _val_disable, 0),	\
-		.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, 0),		\
+		.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, _flags),		\
 		.mux = CCU_MUX_INIT(_muxshift, _muxwidth, NULL, 0),	\
 		.common = {						\
 			.reg_ctrl = _reg_ctrl,				\
@@ -239,7 +251,7 @@ struct ccu_mix {
 				      _val_enable, _val_disable, _flags)	\
 	struct ccu_mix _struct = {					\
 		.gate = CCU_GATE_INIT(_gate_mask, _val_enable, _val_disable, 0),	\
-		.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, 0),		\
+		.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, _flags),		\
 		.mux = CCU_MUX_INIT(_muxshift, _muxwidth, NULL, 0),	\
 		.common = { 					\
 		    .reg_type = CLK_DIV_TYPE_2REG_FC_V4,	\
@@ -263,7 +275,7 @@ struct ccu_mix {
 				     _gate_mask, _val_enable, _val_disable, _flags)	\
 	struct ccu_mix _struct = {				\
 		.gate = CCU_GATE_INIT(_gate_mask, _val_enable, _val_disable, 0),	\
-		.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, 0),	\
+		.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, _flags),	\
 		.mux = CCU_MUX_INIT(_muxshift, _muxwidth, NULL, 0), \
 		.common = { 					\
 		    .reg_type = CLK_DIV_TYPE_1REG_FC_V2,	\
@@ -286,7 +298,7 @@ struct ccu_mix {
 				      _val_enable, _val_disable, _flags)	\
 		struct ccu_mix _struct = {					\
 			.gate = CCU_GATE_INIT(_gate_mask, _val_enable, _val_disable, 0),	\
-			.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, 0),		\
+			.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, _flags),		\
 			.mux = CCU_MUX_INIT(_muxshift, _muxwidth, NULL, 0),	\
 			.common = { 				\
 				.reg_type = CLK_DIV_TYPE_1REG_FC_MUX_V6,	\
@@ -307,7 +319,7 @@ struct ccu_mix {
 				      _reg_ctrl, _mshift, _mwidth, _fc,		\
 				      _flags)			\
 	struct ccu_mix _struct = {				\
-		.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, 0),	\
+		.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, _flags),	\
 		.common = { 					\
 			.reg_type = CLK_DIV_TYPE_1REG_FC_V2,	\
 			.reg_ctrl = _reg_ctrl, 			\
@@ -328,7 +340,7 @@ struct ccu_mix {
 				      _flags)			\
 	struct ccu_mix _struct = {				\
 		.gate = CCU_GATE_INIT(_gate_mask, _val_enable, _val_disable, 0),	\
-		.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, 0),	\
+		.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, _flags),	\
 		.common = { 					\
 			.reg_type = CLK_DIV_TYPE_1REG_FC_V2,	\
 			.reg_ctrl = _reg_ctrl, 			\
@@ -347,7 +359,7 @@ struct ccu_mix {
 			     _reg_ctrl, _mshift, _mwidth, _muxshift,	\
 			     _muxwidth, _flags)			\
 	struct ccu_mix _struct = {				\
-		.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, 0),	\
+		.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, _flags),	\
 		.mux = CCU_MUX_INIT(_muxshift, _muxwidth, NULL, 0),	\
 		.common = { 					\
 			.reg_ctrl = _reg_ctrl,			\
@@ -366,7 +378,7 @@ struct ccu_mix {
 			        _reg_ctrl, _mshift, _mwidth, _fc,	\
                                 _muxshift, _muxwidth, _flags)		\
 	struct ccu_mix _struct = {					\
-		.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, 0),		\
+		.div = CCU_DIV_INIT(_mshift, _mwidth, NULL, _flags),		\
 		.mux = CCU_MUX_INIT(_muxshift, _muxwidth, NULL, 0),	\
 		.common = { 					\
 			.reg_type = CLK_DIV_TYPE_1REG_FC_V2,	\

@@ -202,6 +202,18 @@ static rt_uint64_t ccu_mix_recalc_rate(struct clk_hw *hw,
 	else
 		reg = readl(common->base + common->reg_ctrl);
 
+	/*
+	 * For dividers valid only on the first four sources, a selected source
+	 * index >= CCU_DIV_VALID_SRC_MAX runs undivided: report the parent rate.
+	 */
+	if ((div->flags & CCU_DIV_VALID_FIRST4_SRC_FLAG) && mix->mux) {
+		rt_uint32_t parent_id = (reg >> mix->mux->shift) &
+					((1 << mix->mux->width) - 1);
+
+		if (parent_id >= CCU_DIV_VALID_SRC_MAX)
+			return parent_rate;
+	}
+
 	val = reg >> div->shift;
 	val &= (1 << div->width) - 1;
 
@@ -280,8 +292,22 @@ rt_uint64_t ccu_mix_calc_best_rate(struct clk_hw *hw, rt_uint64_t rate, rt_uint3
 			continue;
 		parent_rate = clk_get_rate(clk_hw_get_clk(parent, common->name));
 
-		if(div)
+		if (div) {
 			div_max = 1 << div->width;
+			/*
+			 * 4-bit dividers in the PMUAP base reject divisor 0xF,
+			 * so the largest usable divisor is (2^width - 1).
+			 */
+			if (div->flags & CCU_DIV_4BIT_NO_0F_FLAG)
+				div_max -= 1;
+			/*
+			 * Some PMUAP dividers are only valid for the first four
+			 * clock sources; later sources must run undivided.
+			 */
+			if ((div->flags & CCU_DIV_VALID_FIRST4_SRC_FLAG)
+			    && i >= CCU_DIV_VALID_SRC_MAX)
+				div_max = 1;
+		}
 		else
 			div_max = 1;
 
