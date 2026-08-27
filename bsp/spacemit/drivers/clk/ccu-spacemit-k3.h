@@ -65,6 +65,10 @@
 
 /* APMU register offset */
 #define APMU_RCPU_CLK_RES_CTRL		0x14c
+#define APMU_CPU_C0_CLK_CTRL		0x38C
+#define APMU_CPU_C1_CLK_CTRL		0x390
+#define APMU_CPU_C2_CLK_CTRL		0x394
+#define APMU_CPU_C3_CLK_CTRL		0x208
 
 /* RCPU SYSCTRL register offsets */
 #define RCPU_CAN_CLK_RST		0x4c
