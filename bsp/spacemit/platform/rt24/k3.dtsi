@@ -827,4 +827,27 @@
 
 	regulators: regulators {
 	};
+
+	cpu_dvfs: cpu-dvfs {
+		compatible = "spacemit,k3-cpufreq";
+		clocks = <&ccu CLK_APMU_CPU_C0_CORE>,
+			 <&ccu CLK_APMU_CPU_C1_CORE>,
+			 <&ccu CLK_PLL3>,
+			 <&ccu CLK_PLL4>,
+			 <&ccu CLK_APMU_CPU_C1_PLL_SRC>,
+			 <&ccu CLK_PLL3_D1>,
+			 <&ccu CLK_APMU_CPU_C2_CORE>,
+			 <&ccu CLK_APMU_CPU_C3_CORE>,
+			 <&ccu CLK_PLL5>,
+			 <&ccu CLK_PLL8>,
+			 <&ccu CLK_APMU_CPU_C3_PLL_SRC>,
+			 <&ccu CLK_PLL5_D1>;
+		clock-names = "x100-core0", "x100-core1",
+			      "x100-pll0", "x100-pll1",
+			      "x100-pll-source", "x100-pll-parent",
+			      "a100-core0", "a100-core1",
+			      "a100-pll0", "a100-pll1",
+			      "a100-pll-source", "a100-pll-parent";
+		status = "disabled";
+	};
 };
