@@ -175,6 +175,11 @@
 	status = "okay";
 };
 
+&cpu_dvfs {
+	vdd-supply = <&edcdc1>;
+	status = "okay";
+};
+
 &regulators {
 	pvin: pvin {
 		compatible = "regulator-fixed";

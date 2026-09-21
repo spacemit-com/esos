@@ -166,6 +166,15 @@
 	status = "okay";
 };
 
+&rpmi_cppc {
+	status = "okay";
+};
+
+&cpu_dvfs {
+	vdd-supply = <&adcdc1>;
+	status = "okay";
+};
+
 &regulators {
 	pvin: pvin {
 		compatible = "regulator-fixed";
