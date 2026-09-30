@@ -165,6 +165,22 @@ struct spacemit_rpmi_sysreset_ops {
 	rt_list_t list;
 };
 
+/* RPMI CPPC structures */
+struct spacemit_rpmi_cppc_config {
+	struct dtb_node *node;
+	struct rpmi_cppc_regs *regs;
+	struct rpmi_cppc_platform_ops *ops;
+	/* reserved for future use */
+	void *priv;
+};
+
+struct spacemit_rpmi_cppc_ops {
+	char *name;
+	rt_int32_t (*init)(void *priv);
+	struct rpmi_cppc_platform_ops *cppc_ops;
+	rt_list_t list;
+};
+
 /* RPMI msi structures */
 struct spacemit_rpmi_msi_config {
 	struct dtb_node *node;
@@ -207,6 +223,7 @@ struct spacemit_rpmi_config {
 	struct spacemit_rpmi_msi_config msi_config;
 	struct spacemit_rpmi_pwrkey_config pwrkey_config;
 	struct spacemit_rpmi_sysreset_config sysreset_config;
+	struct spacemit_rpmi_cppc_config cppc_config;
 };
 
 struct spacemit_rpmi_func {
@@ -233,6 +250,7 @@ int spacemit_rpmi_rtc_register(rt_list_t *node);
 int spacemit_rpmi_pwrkey_register(rt_list_t *node);
 int spacemit_rpmi_sysreset_register(rt_list_t *node);
 int spacemit_rpmi_msi_register(rt_list_t *node);
+int spacemit_rpmi_cppc_register(rt_list_t *node);
 extern void _start_warm_dummy(void);
 extern void spacemit_wait_c2_pwrup(void);
 extern void spacemit_set_c2_bootenty(unsigned long long _entry);

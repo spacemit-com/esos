@@ -12,6 +12,9 @@
 #include <rtdevice.h>
 #include <spacemit_sdk_soc.h>
 #include <register_defination.h>
+#ifdef BSP_USING_RPMSG_SERIAL
+#include "drivers/uart/rpmsg_serial.h"
+#endif
 #ifdef RT_USING_ARMSCP_MODULE
 #include <fwk_arch.h>
 #endif
@@ -54,6 +57,7 @@ struct rt_mutex rpmi_rtc_mtx;
 struct rt_mutex rpmi_pwrkey_mtx;
 struct rt_mutex rpmi_sysreset_mtx;
 struct rt_mutex rpmi_msi_mtx;
+struct rt_mutex rpmi_cppc_mtx;
 #endif
 
 extern unsigned long __irf_start[];
@@ -194,6 +198,7 @@ void rt_hw_board_init(void)
     rt_mutex_init(&rpmi_pwrkey_mtx, "rpmi_pwrkey_mtx", RT_IPC_FLAG_PRIO);
     rt_mutex_init(&rpmi_sysreset_mtx, "rpmi_sysreset_mtx", RT_IPC_FLAG_PRIO);
     rt_mutex_init(&rpmi_msi_mtx, "rpmi_msi_mtx", RT_IPC_FLAG_PRIO);
+    rt_mutex_init(&rpmi_cppc_mtx, "rpmi_cppc_mtx", RT_IPC_FLAG_PRIO);
 #endif
     /* uart must be initialize here */
 #ifdef RT_USING_COMPONENTS_INIT
@@ -201,7 +206,12 @@ void rt_hw_board_init(void)
 #endif
 
 #if defined(RT_USING_CONSOLE) && defined(RT_USING_DEVICE)
+#ifdef BSP_USING_RPMSG_SERIAL
+    /* console/msh run over the rpmsg virtual serial instead of the UART */
+    rt_console_set_device(RT_RPMSG_SERIAL_NAME);
+#else
     rt_console_set_device(RT_CONSOLE_DEVICE_NAME);
+#endif
 #endif
 
 #ifdef RT_USING_ARMSCP_MODULE

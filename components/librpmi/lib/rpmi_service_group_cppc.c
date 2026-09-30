@@ -247,7 +247,13 @@ static enum rpmi_error __rpmi_cppc_read_reg(struct rpmi_cppc_group *cppcgrp,
 		val = cppcgrp->regs->reference_perf;
 		break;
 	case RPMI_CPPC_DESIRED_PERF:
-		val = __cppc_get_fc_desired_perf(cppcgrp, hart_index);
+		if (cppcgrp->fastchan_ctx)
+			val = __cppc_get_fc_desired_perf(cppcgrp, hart_index);
+		else
+			status = cppcgrp->ops->cppc_get_reg(cppcgrp->ops_priv,
+					RPMI_CPPC_DESIRED_PERF,
+					hart_index,
+					&val);
 		break;
 	case RPMI_CPPC_PERF_LIMITED:
 		status = cppcgrp->ops->cppc_get_reg(cppcgrp->ops_priv,
@@ -564,6 +570,13 @@ rpmi_cppc_sg_get_fast_channel_offset(struct rpmi_service_group *group,
 	hart_id = rpmi_to_xe32(trans->is_be,
 			((const rpmi_uint32_t *)request_data)[0]);
 
+	/* no fast channels configured */
+	if (!cppcgrp->fastchan_ctx) {
+		status = RPMI_ERR_NOTSUPP;
+		resp_dlen = sizeof(*resp);
+		goto done;
+	}
+
 	/** valid hart id */
 	hart_index = rpmi_hsm_hart_id2index(cppcgrp->hsm, hart_id);
 	if (hart_index == LIBRPMI_HSM_INVALID_HART_INDEX) {
@@ -686,6 +699,9 @@ static enum rpmi_error rpmi_cppc_process_events(struct rpmi_service_group *group
 	rpmi_uint64_t current_freq;
 	union rpmi_cppc_perf_request_fastchan *hart_perf_request;
 	struct rpmi_cppc_group *cppcgrp = group->priv;
+
+	if (!cppcgrp->fastchan_ctx)
+		return RPMI_SUCCESS;
 
 	for (hart_idx = 0; hart_idx < cppcgrp->hart_count; hart_idx++) {
 		hart_perf_request = &cppcgrp->fastchan_ctx->hart_perf_request[hart_idx];
@@ -866,7 +882,7 @@ rpmi_service_group_cppc_create(struct rpmi_hsm *hsm,
 	struct rpmi_cppc_fastchan *cppc_fastchan_ctx;
 	rpmi_uint32_t hart_count;
 
-	if (!hsm || !cppc_regs || !shmem_fastchan) {
+	if (!hsm || !cppc_regs) {
 		DPRINTF("%s: invalid parameters\n", __func__);
 		return NULL;
 	}
@@ -892,14 +908,18 @@ rpmi_service_group_cppc_create(struct rpmi_hsm *hsm,
 		return NULL;
 	}
 
-	cppc_fastchan_ctx = rpmi_cppc_fastchan_create(hart_count,
-						      shmem_fastchan,
-						      perf_request_shmem_offset,
-						      perf_feedback_shmem_offset);
-	if (!cppc_fastchan_ctx) {
-		DPRINTF("%s: failed to create cppc fastchannel\n", __func__);
-		rpmi_env_free(cppcgrp);
-		return NULL;
+	if (shmem_fastchan) {
+		cppc_fastchan_ctx = rpmi_cppc_fastchan_create(hart_count,
+							      shmem_fastchan,
+							      perf_request_shmem_offset,
+							      perf_feedback_shmem_offset);
+		if (!cppc_fastchan_ctx) {
+			DPRINTF("%s: failed to create cppc fastchannel\n", __func__);
+			rpmi_env_free(cppcgrp);
+			return NULL;
+		}
+	} else {
+		cppc_fastchan_ctx = NULL;
 	}
 
 	/**
@@ -951,8 +971,10 @@ void rpmi_service_group_cppc_destroy(struct rpmi_service_group *group)
 	}
 
 	cppcgrp = group->priv;
-	rpmi_env_free(cppcgrp->fastchan_ctx->hart_perf_request);
-	rpmi_env_free(cppcgrp->fastchan_ctx);
+	if (cppcgrp->fastchan_ctx) {
+		rpmi_env_free(cppcgrp->fastchan_ctx->hart_perf_request);
+		rpmi_env_free(cppcgrp->fastchan_ctx);
+	}
 	rpmi_env_free_lock(group->lock);
 	rpmi_env_free(group->priv);
 }
