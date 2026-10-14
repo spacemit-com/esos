@@ -626,83 +626,35 @@ static int mp2973_write_reg(struct spacemit_regulator *sr, rt_uint8_t reg, rt_ui
 	return 0;
 }
 
-/* MP2973_RAIL's VOUT encoding: 0 = DIRECT (1mV/LSB) | 1 = LINEAR16 | 2 = VID.
- * Leaves the page at MP2973_RAIL. */
-static int mp2973_enc_read(struct spacemit_regulator *sr, int *mode,
-			   int *vref_mv, int *step_mv, int *exp)
+/* VOUT_COMMAND(0x21) on MP2973_RAIL is always 9-bit VID, so only the step is
+ * read from MFR_VR_MULTI_CONFIG (0x0d/0x1d); vref is fixed by the protocol */
+static int mp2973_enc_read(struct spacemit_regulator *sr, int *step_mv)
 {
 	rt_uint8_t val[2] = { 0, 0 };
-	rt_uint16_t reso, cfg;
+	rt_uint16_t cfg;
 	int rail1 = (MP2973_RAIL == MP2973_PAGE_RAIL1);
-	rt_uint8_t fmt_direct = rail1 ? MP2973_VOUT_FORMAT_DIRECT_R1 :
-					MP2973_VOUT_FORMAT_DIRECT_R2;
-	rt_uint8_t fmt_linear = rail1 ? MP2973_VOUT_FORMAT_LINEAR_R1 :
-					MP2973_VOUT_FORMAT_LINEAR_R2;
 	rt_uint8_t step_bit = rail1 ? MP2973_VID_STEP_SEL_R1 :
 				      MP2973_VID_STEP_SEL_R2;
 	rt_uint8_t cfg_reg = rail1 ? MP2973_MFR_VR_MULTI_CONFIG_R1 :
 				     MP2973_MFR_VR_MULTI_CONFIG_R2;
 
-	*mode = 2;
-	*vref_mv = 49;
 	*step_mv = 10;
-	*exp = -9;
 
-	if (mp2973_page_select(sr, MP2973_RAIL) ||
-	    mp2973_read_reg(sr, MP2973_MFR_RESO_SET, val, 2))
+	if (mp2973_page_select(sr, MP2973_CONFIG_PAGE) ||
+	    mp2973_read_reg(sr, cfg_reg, val, 2))
 		return -RT_ERROR;
 
-	reso = val[0] | ((rt_uint16_t)val[1] << 8);
-
-	if (reso & fmt_direct) {
-		*mode = 0;
-	} else if (reso & fmt_linear) {
-		*mode = 1;
-		if (mp2973_page_select(sr, MP2973_RAIL) ||
-		    mp2973_read_reg(sr, MP2973_VOUT_MODE_REG, val, 1))
-			return -RT_ERROR;
-		*exp = val[0] & 0x1f;
-		if (*exp & 0x10)
-			*exp -= 0x20;
-	} else {
-		if (mp2973_page_select(sr, MP2973_CONFIG_PAGE) ||
-		    mp2973_read_reg(sr, cfg_reg, val, 2))
-			return -RT_ERROR;
-		cfg = val[0] | ((rt_uint16_t)val[1] << 8);
-		if (cfg & step_bit)
-			*step_mv = 5;
-	}
+	cfg = val[0] | ((rt_uint16_t)val[1] << 8);
+	if (cfg & step_bit)
+		*step_mv = 5;
 
 	return mp2973_page_select(sr, MP2973_RAIL);
 }
 
-static int mp2973_code_max(int mode)
-{
-	if (mode == 0)			/* DIRECT: 16-bit code */
-		return 0xffff;
-
-	if (mode == 1)			/* LINEAR16 */
-		return MP2973_LINEAR16_CODE_MAX;
-
-	return MP2973_VOUT_CODE_MAX;	/* VID */
-}
-
 /* mirrors U-Boot mp2973_decode() */
-static int mp2973_decode_uv(int mode, int vref_mv, int step_mv, int exp, rt_uint16_t code)
+static int mp2973_decode_uv(int step_mv, rt_uint16_t code)
 {
-	if (mode == 0)			/* DIRECT: 1mV/LSB */
-		return (int)code * 1000;
-
-	if (mode == 1) {		/* LINEAR16: LSB = 2^exp V */
-		if (exp >= 0 || exp < -19) {
-			rt_kprintf("%s:%d, mp2973: bad exp %d\n", __func__, __LINE__, exp);
-			return -RT_EINVAL;
-		}
-		return (int)(((rt_uint64_t)(code & MP2973_LINEAR16_CODE_MAX) * 1000000) >> (-exp));
-	}
-
-	/* VID: uV = (vref + code) * step */
-	return (vref_mv + (int)(code & MP2973_VOUT_CODE_MAX)) * step_mv * 1000;
+	return (MP2973_VREF_MV + (int)(code & MP2973_VOUT_CODE_MAX)) * step_mv * 1000;
 }
 
 static int regulator_independ_get_voltage(struct rt_regulator_node *reg)
@@ -738,7 +690,7 @@ static int regulator_independ_get_voltage(struct rt_regulator_node *reg)
 	}
 
 	if (sr->priv_data == (void *)mp2973_regulator_descs) {
-		int mode, vref_mv, step_mv, exp;
+		int step_mv;
 		rt_uint8_t buf[2] = { 0, 0 };
 		rt_uint16_t code;
 
@@ -749,7 +701,7 @@ static int regulator_independ_get_voltage(struct rt_regulator_node *reg)
 			return -RT_EINVAL;
 		}
 
-		if (mp2973_enc_read(sr, &mode, &vref_mv, &step_mv, &exp)) {
+		if (mp2973_enc_read(sr, &step_mv)) {
 			rt_kprintf("%s:%d, mp2973: format read failed\n", __func__, __LINE__);
 			return -RT_ERROR;
 		}
@@ -759,7 +711,7 @@ static int regulator_independ_get_voltage(struct rt_regulator_node *reg)
 
 		code = buf[0] | ((rt_uint16_t)buf[1] << 8);
 
-		return mp2973_decode_uv(mode, vref_mv, step_mv, exp, code);
+		return mp2973_decode_uv(step_mv, code);
 	}
 
 	msgs[0].addr  = sr->slave_addr;
@@ -820,8 +772,9 @@ static rt_err_t regulator_independ_set_voltage(struct rt_regulator_node *reg, in
 	}
 
 	if (sr->priv_data == (void *)mp2973_regulator_descs) {
-		int mode, vref_mv, step_mv, exp, code, got;
-		rt_uint16_t back, mask;
+		int step_mv, code, got;
+		rt_uint32_t step_uv;
+		rt_uint16_t back;
 		rt_uint8_t buf[2];
 
 		/* only the X100 leaf is implemented */
@@ -839,50 +792,39 @@ static rt_err_t regulator_independ_set_voltage(struct rt_regulator_node *reg, in
 			return -RT_EINVAL;
 		}
 
-		if (mp2973_enc_read(sr, &mode, &vref_mv, &step_mv, &exp)) {
+		if (mp2973_enc_read(sr, &step_mv)) {
 			rt_kprintf("%s:%d, mp2973: format read failed\n", __func__, __LINE__);
 			return -RT_ERROR;
 		}
 
-		if (mode == 0) {		/* DIRECT: 1mV/LSB */
-			code = min_uvolt / 1000;
-		} else if (mode == 1) {		/* LINEAR16: LSB = 2^exp V */
-			if (exp >= 0 || exp < -19) {
-				rt_kprintf("%s:%d, mp2973: bad exp %d\n", __func__, __LINE__, exp);
-				return -RT_EINVAL;
-			}
-			code = (int)(((rt_uint64_t)min_uvolt * (1u << -exp) + 500000) / 1000000);
-			if (code > MP2973_LINEAR16_CODE_MAX) {
-				rt_kprintf("%s:%d, mp2973: %d uV out of range\n",
-					   __func__, __LINE__, min_uvolt);
-				return -RT_EINVAL;
-			}
-		} else {			/* VID: code = round(mV/step) - vref */
-			code = (min_uvolt / 1000 + step_mv / 2) / step_mv - vref_mv;
-			if (code < MP2973_VOUT_CODE_MIN || code > MP2973_VOUT_CODE_MAX) {
-				rt_kprintf("%s:%d, mp2973: %d mV out of VID range\n",
-					   __func__, __LINE__, min_uvolt / 1000);
-				return -RT_EINVAL;
-			}
+		/* Round on the half step: on a 5mV grid the half step is 2.5mV, so
+		 * truncating to mV first lands one code low there (a 10mV grid is
+		 * unaffected -- AI-Book runs 10mV, so its codes do not change). */
+		step_uv = (rt_uint32_t)step_mv * 1000;
+		code = (int)(((rt_uint32_t)min_uvolt + step_uv / 2) / step_uv) - MP2973_VREF_MV;
+		if (code < MP2973_VOUT_CODE_MIN || code > MP2973_VOUT_CODE_MAX) {
+			rt_kprintf("%s:%d, mp2973: %d mV out of VID range\n",
+				   __func__, __LINE__, min_uvolt / 1000);
+			return -RT_EINVAL;
 		}
 
 		/* encode() rounds to the step grid: re-check the window on the written code */
 		if (reg->param->min_uvolt || reg->param->max_uvolt) {
-			got = mp2973_decode_uv(mode, vref_mv, step_mv, exp, code);
+			got = mp2973_decode_uv(step_mv, code);
 
 			if (reg->param->min_uvolt && got < reg->param->min_uvolt)
 				code++;
 			else if (reg->param->max_uvolt && got > reg->param->max_uvolt)
 				code--;
 
-			if (code > mp2973_code_max(mode)) {
+			if (code > MP2973_VOUT_CODE_MAX || code < MP2973_VOUT_CODE_MIN) {
 				rt_kprintf("%s:%d, mp2973: no code inside window %d-%d uV\n",
 					   __func__, __LINE__,
 					   reg->param->min_uvolt, reg->param->max_uvolt);
 				return -RT_EINVAL;
 			}
 
-			got = mp2973_decode_uv(mode, vref_mv, step_mv, exp, code);
+			got = mp2973_decode_uv(step_mv, code);
 			if ((reg->param->min_uvolt && got < reg->param->min_uvolt) ||
 			    (reg->param->max_uvolt && got > reg->param->max_uvolt)) {
 				rt_kprintf("%s:%d, mp2973: %d uV lands on %d uV, out of window %d-%d uV\n",
@@ -915,10 +857,10 @@ static rt_err_t regulator_independ_set_voltage(struct rt_regulator_node *reg, in
 			return -RT_ERROR;
 		}
 		back = buf[0] | ((rt_uint16_t)buf[1] << 8);
-		mask = (rt_uint16_t)mp2973_code_max(mode);
-		if ((back & mask) != ((rt_uint16_t)code & mask)) {
+		if ((back & MP2973_VOUT_CODE_MAX) != (rt_uint16_t)code) {
 			rt_kprintf("%s:%d, mp2973: VOUT_COMMAND readback 0x%x != 0x%x\n",
-				   __func__, __LINE__, back & mask, (rt_uint16_t)code & mask);
+				   __func__, __LINE__, back & MP2973_VOUT_CODE_MAX,
+				   (unsigned int)code);
 			return -RT_ERROR;
 		}
 
