@@ -192,5 +192,6 @@ typedef volatile union rt24_core0_idle_cfg_reg {
 #define RT_SNAPSHOT0_MEM_START		(0x100f00000)
 #define RT_SNAPSHOT1_MEM_START		(0x100701400)
 
+#define PLL_PROC_REGISTER		(0xd405000c)
 
 #endif

@@ -394,6 +394,12 @@ int rt_hw_k3_pm_init(void)
 	};
 
 	if (read_csr(mhartid) == 0) {
+		/* Set 24MHz Crystal Oscillator Wait Time*/
+		value = readl((unsigned int *)PLL_PROC_REGISTER);
+		value &= ~(0xff << 16);
+		value |= (0xff << 16);
+		writel(value, (unsigned int *)PLL_PROC_REGISTER);
+
 		/* clear the vote registers before system low power mode */
 		writel(0x0, (unsigned int *)AUDIO_VOTE_FOR_MAIN_PMU);
 
