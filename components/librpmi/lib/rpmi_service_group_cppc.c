@@ -215,6 +215,13 @@ static enum rpmi_error __rpmi_cppc_read_reg(struct rpmi_cppc_group *cppcgrp,
 {
 	enum rpmi_error status = RPMI_SUCCESS;
 	rpmi_uint64_t val = 0;
+	const struct rpmi_cppc_regs *regs = cppcgrp->regs;
+
+	if (cppcgrp->ops->cppc_get_regs_per_hart) {
+		regs = cppcgrp->ops->cppc_get_regs_per_hart(cppcgrp->ops_priv, hart_index);
+		if (!regs)
+			return RPMI_ERR_INVALID_PARAM;
+	}
 
 	/** More frequently read registers must be placed
 	 * in the beginning of switch case */
@@ -232,19 +239,19 @@ static enum rpmi_error __rpmi_cppc_read_reg(struct rpmi_cppc_group *cppcgrp,
 				&val);
 		break;
 	case RPMI_CPPC_HIGHEST_PERF:
-		val = cppcgrp->regs->highest_perf;
+		val = regs->highest_perf;
 		break;
 	case RPMI_CPPC_NOMINAL_PERF:
-		val = cppcgrp->regs->nominal_perf;
+		val = regs->nominal_perf;
 		break;
 	case RPMI_CPPC_LOWEST_NON_LINEAR_PERF:
-		val = cppcgrp->regs->lowest_nonlinear_perf;
+		val = regs->lowest_nonlinear_perf;
 		break;
 	case RPMI_CPPC_LOWEST_PERF:
-		val = cppcgrp->regs->lowest_perf;
+		val = regs->lowest_perf;
 		break;
 	case RPMI_CPPC_REFERENCE_PERF:
-		val = cppcgrp->regs->reference_perf;
+		val = regs->reference_perf;
 		break;
 	case RPMI_CPPC_DESIRED_PERF:
 		if (cppcgrp->fastchan_ctx)
@@ -262,13 +269,13 @@ static enum rpmi_error __rpmi_cppc_read_reg(struct rpmi_cppc_group *cppcgrp,
 				&val);
 		break;
 	case RPMI_CPPC_LOWEST_FREQ:
-		val = cppcgrp->regs->lowest_freq;
+		val = regs->lowest_freq;
 		break;
 	case RPMI_CPPC_NOMINAL_FREQ:
-		val = cppcgrp->regs->nominal_freq;
+		val = regs->nominal_freq;
 		break;
 	case RPMI_CPPC_TRANSITION_LATENCY:
-		val = cppcgrp->regs->transition_latency;
+		val = regs->transition_latency;
 		break;
 	default:
 		/* No read permission */
@@ -926,8 +933,8 @@ rpmi_service_group_cppc_create(struct rpmi_hsm *hsm,
 	 * cppc_regs_pdata is the set of CPPC registers value which
 	 * are supported by the platform. Values are static or
 	 * going to change in runtime by the platform.
-	 * All harts share the same CPPC register values which
-	 * includes the same CPPC performance level scale too.
+	 * Harts share these values unless the platform supplies
+	 * per-hart registers through cppc_get_regs_per_hart.
 	 * All harts can be in independent performance domain or
 	 * groups of harts(cluster level) can be in separate domains
 	 * depending on the performance controls which is platform

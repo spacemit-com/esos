@@ -1733,6 +1733,12 @@ struct rpmi_cppc_platform_ops {
 	enum rpmi_error (*cppc_get_current_freq)(void *priv,
 						 rpmi_uint32_t hart_index,
 						 rpmi_uint64_t *current_freq_hz);
+	/**
+	 * Optional per-hart static registers.
+	 * When absent, the service group's shared static registers are used.
+	 */
+	const struct rpmi_cppc_regs *(*cppc_get_regs_per_hart)(void *priv,
+						    rpmi_uint32_t hart_index);
 };
 
 /**
