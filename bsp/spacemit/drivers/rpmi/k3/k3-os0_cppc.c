@@ -15,7 +15,7 @@
 /*
  * Static CPPC register data.
  */
-static struct rpmi_cppc_regs k3_os0_cppc_regs = {
+static struct rpmi_cppc_regs k3_os0_cppc_x100_regs = {
 	.highest_perf		= 2400,
 	.nominal_perf		= 2200,
 	.lowest_nonlinear_perf	= 614,
@@ -25,11 +25,52 @@ static struct rpmi_cppc_regs k3_os0_cppc_regs = {
 	.reference_perf		= 2200,
 };
 
+static const struct rpmi_cppc_regs k3_os0_cppc_a100_regs = {
+	.highest_perf		= 2000,
+	.nominal_perf		= 1800,
+	.lowest_nonlinear_perf	= 614,
+	.lowest_perf		= 614,
+	.lowest_freq		= 614,
+	.nominal_freq		= 1800,
+	.reference_perf		= 1800,
+};
+
+static int k3_os0_cppc_domain(void *priv, rpmi_uint32_t hart_index)
+{
+	struct spacemit_rpmi_cppc_config *config = priv;
+	struct rpmi_hsm *hsm = config->priv;
+	rpmi_uint32_t hart_id;
+
+	if (!hsm)
+		return -RT_EINVAL;
+
+	hart_id = rpmi_hsm_hart_index2id(hsm, hart_index);
+	if (hart_id < 8)
+		return K3_CPUFREQ_X100;
+	if (hart_id < 16)
+		return K3_CPUFREQ_A100;
+
+	return -RT_EINVAL;
+}
+
+static const struct rpmi_cppc_regs *
+k3_os0_cppc_get_regs_per_hart(void *priv, rpmi_uint32_t hart_index)
+{
+	int domain = k3_os0_cppc_domain(priv, hart_index);
+
+	if (domain == K3_CPUFREQ_X100)
+		return &k3_os0_cppc_x100_regs;
+	if (domain == K3_CPUFREQ_A100)
+		return &k3_os0_cppc_a100_regs;
+
+	return RT_NULL;
+}
+
 static rt_int32_t _k3_os0_cppc_init(void *priv)
 {
 	struct spacemit_rpmi_cppc_config *config = priv;
 
-	config->regs = &k3_os0_cppc_regs;
+	config->regs = &k3_os0_cppc_x100_regs;
 
 	return 0;
 }
@@ -40,49 +81,32 @@ static inline double get_counter_rate(void)
 	return 1;
 }
 
-static const struct k3_os0_cppc_level {
-	rt_uint32_t perf;
-	rt_uint64_t rate_hz;
-} k3_os0_cppc_levels[] = {
-	{  614,  614400000ULL },
-	{  819,  819200000ULL },
-	{ 1000, 1000000000ULL },
-	{ 1100, 1100000000ULL },
-	{ 1200, 1200000000ULL },
-	{ 1300, 1300000000ULL },
-	{ 1400, 1400000000ULL },
-	{ 1500, 1500000000ULL },
-	{ 1600, 1600000000ULL },
-	{ 1700, 1700000000ULL },
-	{ 1800, 1800000000ULL },
-	{ 1850, 1850000000ULL },
-	{ 1900, 1900000000ULL },
-	{ 2000, 2000000000ULL },
-	{ 2100, 2100000000ULL },
-	{ 2150, 2150000000ULL },
-	{ 2200, 2200000000ULL },
-};
-
-/*
- * Convert a Desired Performance value to the nearest supported CPU
- * rate (round up).
- * If perf is greater than 2200, clamps it to 2200.
- * If perf is less than 614, clamps it to 614.
- * Otherwise, round up.
- */
-static rt_uint64_t k3_os0_cppc_perf_to_rate(rt_uint64_t perf)
+static rt_uint64_t k3_os0_cppc_perf_to_rate(int domain, rt_uint64_t perf)
 {
-	rt_size_t i;
+	const struct k3_cpufreq_opp *opps;
+	rt_uint64_t max_perf, requested_hz, rate_hz = 0;
+	rt_size_t count, i;
 
-	if (perf > k3_os0_cppc_regs.nominal_perf)
-		perf = k3_os0_cppc_regs.nominal_perf;
+	/* Preserve the existing X100 cap; A100's fixed rail supports boost OPPs. */
+	max_perf = domain == K3_CPUFREQ_X100 ?
+		k3_os0_cppc_x100_regs.nominal_perf :
+		k3_os0_cppc_a100_regs.highest_perf;
+	if (perf > max_perf)
+		perf = max_perf;
+	requested_hz = perf * 1000000ULL;
 
-	for (i = 0; i < sizeof(k3_os0_cppc_levels) / sizeof(k3_os0_cppc_levels[0]); i++) {
-		if (perf <= k3_os0_cppc_levels[i].perf)
-			return k3_os0_cppc_levels[i].rate_hz;
+	opps = k3_cpufreq_get_opps(domain, &count);
+	if (!opps)
+		return 0;
+
+	for (i = 0; i < count; i++) {
+		if (opps[i].rate_hz >= requested_hz &&
+		    opps[i].rate_hz <= max_perf * 1000000ULL &&
+		    (!rate_hz || opps[i].rate_hz < rate_hz))
+			rate_hz = opps[i].rate_hz;
 	}
 
-	return k3_os0_cppc_levels[0].rate_hz;
+	return rate_hz;
 }
 
 /*
@@ -112,26 +136,35 @@ static enum rpmi_error k3_os0_cppc_set_reg(void *priv, rpmi_uint32_t reg_id,
 					   rpmi_uint32_t hart_index,
 					   rpmi_uint64_t val)
 {
-	struct spacemit_rpmi_cppc_config *config = (struct spacemit_rpmi_cppc_config*)priv;
 	struct k3_cpufreq_status status;
 	rt_uint64_t rate_hz;
-	int ret;
+	int domain, ret;
 
 	if (reg_id != RPMI_CPPC_DESIRED_PERF) {
 		return RPMI_ERR_NOTSUPP;
 	}
 
-	rate_hz = k3_os0_cppc_perf_to_rate(val);
+	domain = k3_os0_cppc_domain(priv, hart_index);
+	if (domain < 0)
+		return RPMI_ERR_INVALID_PARAM;
+
+	rate_hz = k3_os0_cppc_perf_to_rate(domain, val);
+	if (!rate_hz) {
+		rt_kprintf("cppc: no OPP for domain %d performance %llu\n",
+			   domain, val);
+		return RPMI_ERR_HW_FAULT;
+	}
 
 	/* If the cluster already runs at the target rate, just return */
-	ret = k3_cpufreq_get_status(K3_CPUFREQ_X100, &status);
+	ret = k3_cpufreq_get_status(domain, &status);
 	if (!ret && status.core_rate_hz[0] == rate_hz &&
 	    status.core_rate_hz[1] == rate_hz)
 		return RPMI_SUCCESS;
 
-	ret = k3_cpufreq_set_rate(K3_CPUFREQ_X100, rate_hz);
+	ret = k3_cpufreq_set_rate(domain, rate_hz);
 	if (ret) {
-		rt_kprintf("cppc set rate %llu failed: %d\n", rate_hz, ret);
+		rt_kprintf("cppc domain %d set rate %llu failed: %d\n",
+			   domain, rate_hz, ret);
 		return RPMI_ERR_HW_FAULT;
 	}
 
@@ -157,6 +190,7 @@ static struct rpmi_cppc_platform_ops k3_os0_cppc_pops = {
 	.cppc_set_reg = k3_os0_cppc_set_reg,
 	.cppc_update_perf = k3_os0_cppc_update_perf,
 	.cppc_get_current_freq = k3_os0_cppc_get_current_freq,
+	.cppc_get_regs_per_hart = k3_os0_cppc_get_regs_per_hart,
 };
 
 static struct spacemit_rpmi_cppc_ops k3_os0_cppc_ops = {

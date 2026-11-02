@@ -73,11 +73,23 @@ static enum rpmi_error spacemit_cppc_get_current_freq(void *priv,
 	return config->ops->cppc_get_current_freq(priv, hart_index, current_freq_hz);
 }
 
+static const struct rpmi_cppc_regs *
+spacemit_cppc_get_regs_per_hart(void *priv, rpmi_uint32_t hart_index)
+{
+	struct spacemit_rpmi_cppc_config *config = priv;
+
+	if (config->ops->cppc_get_regs_per_hart)
+		return config->ops->cppc_get_regs_per_hart(priv, hart_index);
+
+	return config->regs;
+}
+
 static struct rpmi_cppc_platform_ops spacemit_cppc_ops = {
 	.cppc_get_reg = spacemit_cppc_get_reg,
 	.cppc_set_reg = spacemit_cppc_set_reg,
 	.cppc_update_perf = spacemit_cppc_update_perf,
 	.cppc_get_current_freq = spacemit_cppc_get_current_freq,
+	.cppc_get_regs_per_hart = spacemit_cppc_get_regs_per_hart,
 };
 
 static rt_int32_t spacemit_rpmi_register_cppc_service(void *con,
@@ -99,6 +111,7 @@ static rt_int32_t spacemit_rpmi_register_cppc_service(void *con,
 		return -RT_EINVAL;
 	}
 
+	config->priv = hsm;
 	group = rpmi_service_group_cppc_create(hsm, config->regs,
 					       RPMI_CPPC_PASSIVE_MODE, NULL, 0, 0,
 					       &spacemit_cppc_ops, config);
