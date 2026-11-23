@@ -774,6 +774,7 @@ spacemit_i2c_xfer(struct rt_i2c_bus_device *dev, struct rt_i2c_msg msgs[], rt_ui
 	struct spacemit_i2c_dev *spacemit_i2c = to_spacemit_i2c_dev(dev);
 
 	rt_mutex_take(&spacemit_i2c->mtx, RT_WAITING_FOREVER);
+xfer_retry:
 	spacemit_i2c->msgs = msgs;
 	spacemit_i2c->num = num;
 	/* if unit keeps the last control status, don't need to do reset */
@@ -862,7 +863,7 @@ timeout_xfex:
 		rt_hw_us_delay(150);
 
 		ret = 0;
-		//goto xfer_retry;
+		goto xfer_retry;
 	}
 
 	if (clk_directly) {
