@@ -182,6 +182,10 @@ struct spacemit_regulator {
 	int slave_addr;
 	struct rt_i2c_bus_device *handle_driver;
 	void *priv_data;
+	/* au4562_2p0: rail0/rail1 merged into one, both dc-dc use rail0.
+	 * rail0 is selected by writing 0x0 to reg 0x00 (unlike the split au4562,
+	 * where adcdc1 selects rail1=0x1 and adcdc2 selects rail0=0x0). */
+	rt_bool_t is_2p0;
 };
 
 #ifndef ARRAY_SIZE

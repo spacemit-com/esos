@@ -203,6 +203,8 @@ static struct dtb_compatible_array __dcdc_compatible[] = {
 	{ .compatible = "regulator-is6615a-2", .data = (void *)is6615a_regulator_descs },
 	{ .compatible = "regulator-au4562-1", .data = (void *)au4562_regulator_descs },
 	{ .compatible = "regulator-au4562-2", .data = (void *)au4562_regulator_descs },
+	{ .compatible = "regulator-au4562-2p0-1", .data = (void *)au4562_regulator_descs },
+	{ .compatible = "regulator-au4562-2p0-2", .data = (void *)au4562_regulator_descs },
 	{ .compatible = "regulator-mp2973", .data = (void *)mp2973_regulator_descs },
 };
 
@@ -674,7 +676,9 @@ static int regulator_independ_get_voltage(struct rt_regulator_node *reg)
 
 	if (strncmp(reg->supply_name, "adcdc", 5) == 0) {
 		val[0] = 0x0;
-		if (strncmp(reg->supply_name, "adcdc1", 6) == 0)
+		if (sr->is_2p0)
+			val[1] = 0x0;  /* 2p0: rails merged, always select rail0 */
+		else if (strncmp(reg->supply_name, "adcdc1", 6) == 0)
 			val[1] = 0x1;
 		else if (strncmp(reg->supply_name, "adcdc2", 6) == 0)
 			val[1] = 0x0;;
@@ -756,7 +760,9 @@ static rt_err_t regulator_independ_set_voltage(struct rt_regulator_node *reg, in
 
 	if (strncmp(reg->supply_name, "adcdc", 5) == 0) {
 		val[0] = 0x0;
-		if (strncmp(reg->supply_name, "adcdc1", 6) == 0)
+		if (sr->is_2p0)
+			val[1] = 0x0;  /* 2p0: rails merged, always select rail0 */
+		else if (strncmp(reg->supply_name, "adcdc1", 6) == 0)
 			val[1] = 0x1;
 		else if (strncmp(reg->supply_name, "adcdc2", 6) == 0)
 			val[1] = 0x0;;
@@ -1023,6 +1029,10 @@ static rt_int32_t spacemit_regulator_probe(void)
 			dtb_node_read_u32_array(compatible_node, "slave_addr", &sr->slave_addr, 1);
 
 			sr->priv_data = (void *)__dcdc_compatible[i].data;
+
+			/* mark au4562_2p0 so set/get_voltage forces rail0 for both rails */
+			if (rt_strstr(__dcdc_compatible[i].compatible, "au4562-2p0"))
+				sr->is_2p0 = RT_TRUE;
 
 			sr->rd = (struct regulator_dynamic *)rt_calloc(1, sizeof(struct regulator_dynamic));
 			if (sr->rd == RT_NULL) {
