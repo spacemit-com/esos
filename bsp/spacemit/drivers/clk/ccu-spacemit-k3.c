@@ -220,7 +220,7 @@ static SPACEMIT_CCU_FACTOR(pll1_aud_24p5, "pll1_aud_24p5", "pll1_aud_245p7", 10,
 static SPACEMIT_CCU_GATE_FACTOR(pll2_d3, "pll2_d3", "pll2",
 	BASE_TYPE_APBS, APBS_PLL2_SWCR2,
 	BIT(2), BIT(2), 0x0,
-	3, 1, 0);
+	3, 1, CLK_IS_CRITICAL);
 
 static SPACEMIT_CCU_GATE_FACTOR(pll2_d5, "pll2_d5", "pll2",
 	BASE_TYPE_APBS, APBS_PLL2_SWCR2,
@@ -344,7 +344,7 @@ static SPACEMIT_CCU_GATE_FACTOR(pll1_d12_204p8, "pll1_d12_204p8", "pll1_d6",
 static SPACEMIT_CCU_GATE(pll1_d5_491p52, "pll1_d5_491p52", "pll1_d5",
 	BASE_TYPE_MPMU, MPMU_ACGR,
 	BIT(21), BIT(21), 0x0,
-	0);
+	CLK_IS_CRITICAL);
 
 static SPACEMIT_CCU_GATE_FACTOR(pll1_d10_245p76, "pll1_d10_245p76", "pll1_d5",
 	BASE_TYPE_MPMU, MPMU_ACGR,
@@ -355,7 +355,7 @@ static SPACEMIT_CCU_GATE_FACTOR(pll1_d10_245p76, "pll1_d10_245p76", "pll1_d5",
 static SPACEMIT_CCU_GATE(pll1_d4_614p4, "pll1_d4_614p4", "pll1_d4",
 	BASE_TYPE_MPMU, MPMU_ACGR,
 	BIT(15), BIT(15), 0x0,
-	0);
+	CLK_IS_CRITICAL);
 
 static SPACEMIT_CCU_GATE_FACTOR(pll1_d52_47p26, "pll1_d52_47p26", "pll1_d4",
 	BASE_TYPE_MPMU, MPMU_ACGR,
@@ -371,13 +371,13 @@ static SPACEMIT_CCU_GATE_FACTOR(pll1_d78_31p5, "pll1_d78_31p5", "pll1_d4",
 static SPACEMIT_CCU_GATE(pll1_d3_819p2, "pll1_d3_819p2", "pll1_d3",
 	BASE_TYPE_MPMU, MPMU_ACGR,
 	BIT(14), BIT(14), 0x0,
-	0);
+	CLK_IS_CRITICAL);
 
 //pll1_d2
 static SPACEMIT_CCU_GATE(pll1_d2_1228p8, "pll1_d2_1228p8", "pll1_d2",
 	BASE_TYPE_MPMU, MPMU_ACGR,
 	BIT(16), BIT(16), 0x0,
-	0);
+	CLK_IS_CRITICAL);
 
 static struct ccu_ddn_info uart_ddn_mask_info = {
 	.factor = 2,
