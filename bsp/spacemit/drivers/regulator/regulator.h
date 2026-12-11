@@ -82,6 +82,12 @@
 #define P1_GPIO_ODR_REG			0x1
 #define P1_GPIO_ODR_MSK			0x3f
 
+#define P3_BUCK1_DVS_IO			0x2c
+#define P3_BUCK1_VOLT_REG		0x2d
+#define P3_BUCK1_VSEL_MSK		0xff
+#define P3_MIN_SLEW_UV_PER_US		2500
+#define P3_SETTLE_US			100
+
 #define IS6608_BUCK1_VOLT_REG		0x21
 #define IS6608_BUCK1_VSEL_MSK		0xfff
 #define TDA38740_BUCK1_VOLT_REG		0x21

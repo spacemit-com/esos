@@ -144,6 +144,7 @@ struct pmic_scheme_map {
 static const struct pmic_scheme_map pmic_scheme_maps[] = {
 	{ "au4562",       "regulator-au4562-1",       "regulator-au4562-2",       0x75, 0x75 },
 	{ "au4562_2p0",   "regulator-au4562-2p0-1",   "regulator-au4562-2p0-2",   0x75, 0x75 },
+	{ "spm-p3",       "regulator-p3-1",           "regulator-p3-2",           0x61, 0x61 },
 };
 
 static void fixup_pmic_scheme(void *fdt)

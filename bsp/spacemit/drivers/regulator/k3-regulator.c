@@ -40,6 +40,10 @@ static struct regulator_linear_range au4562_buck_ranges[] = {
 	[0] = REGULATOR_LINEAR_RANGE(540000, 0x6c, 0xdc, 5000),
 };
 
+static const struct regulator_linear_range p3_buck_ranges[] = {
+	[0] = REGULATOR_LINEAR_RANGE(535000, 0x3a, 0x97, 5000),
+};
+
 /* MP2973: the AP-visible window; min must be the voltage at min_sel, and
  * sel 4 (530000) is never programmed, so it starts at sel 5 (540000). */
 static struct regulator_linear_range mp2973_buck_ranges[] = {
@@ -181,6 +185,16 @@ static const struct regulator_desc au4562_regulator_descs[]  = {
 			au4562_buck_ranges),
 };
 
+/* A100 and X100 share BUCK1 VOUT0 on CMB. */
+static const struct regulator_desc p3_regulator_descs[] = {
+	REGULATOR_DESC_COMMON(EXTERN_LEAF_A100,
+			      256, P3_BUCK1_VOLT_REG, P3_BUCK1_VSEL_MSK,
+			      0, 0, 0, 0, p3_buck_ranges),
+	REGULATOR_DESC_COMMON(EXTERN_LEAF_X100,
+			      256, P3_BUCK1_VOLT_REG, P3_BUCK1_VSEL_MSK,
+			      0, 0, 0, 0, p3_buck_ranges),
+};
+
 static const struct regulator_desc mp2973_regulator_descs[]  = {
 	/* leaf */
 	REGULATOR_DESC_COMMON(EXTERN_LEAF_X100,
@@ -205,6 +219,8 @@ static struct dtb_compatible_array __dcdc_compatible[] = {
 	{ .compatible = "regulator-au4562-2", .data = (void *)au4562_regulator_descs },
 	{ .compatible = "regulator-au4562-2p0-1", .data = (void *)au4562_regulator_descs },
 	{ .compatible = "regulator-au4562-2p0-2", .data = (void *)au4562_regulator_descs },
+	{ .compatible = "regulator-p3-1", .data = (void *)p3_regulator_descs },
+	{ .compatible = "regulator-p3-2", .data = (void *)p3_regulator_descs },
 	{ .compatible = "regulator-mp2973", .data = (void *)mp2973_regulator_descs },
 };
 
@@ -659,6 +675,17 @@ static int mp2973_decode_uv(int step_mv, rt_uint16_t code)
 	return (MP2973_VREF_MV + (int)(code & MP2973_VOUT_CODE_MAX)) * step_mv * 1000;
 }
 
+static int p3_read_byte(struct spacemit_regulator *sr, rt_uint8_t addr)
+{
+	rt_uint8_t val;
+	struct rt_i2c_msg msgs[] = {
+		{ .addr = sr->slave_addr, .flags = RT_I2C_WR, .buf = &addr, .len = 1 },
+		{ .addr = sr->slave_addr, .flags = RT_I2C_RD, .buf = &val, .len = 1 },
+	};
+
+	return rt_i2c_transfer(sr->handle_driver, msgs, 2) == 2 ? val : -RT_EIO;
+}
+
 static int regulator_independ_get_voltage(struct rt_regulator_node *reg)
 {
 	int index, sel, ret;
@@ -673,6 +700,32 @@ static int regulator_independ_get_voltage(struct rt_regulator_node *reg)
 
 	/* regulator index */
 	index = reg->param->index;
+
+	if (desc == p3_regulator_descs) {
+		int dvs0, dvs1;
+
+		if (index != EXTERN_LEAF_A100 && index != EXTERN_LEAF_X100)
+			return -RT_EINVAL;
+
+		/* VOUT0 is valid only when neither DVS input selects a GPIO. */
+		ret = p3_read_byte(sr, P3_BUCK1_DVS_IO);
+		if (ret < 0)
+			return ret;
+		dvs0 = ret & 0x7;
+		dvs1 = (ret >> 3) & 0x7;
+		if ((dvs0 >= 1 && dvs0 <= 4) || (dvs1 >= 1 && dvs1 <= 4))
+			return -RT_ENOSYS;
+
+		sel = p3_read_byte(sr, desc[index].vsel_reg);
+		if (sel < 0)
+			return sel;
+		/* The boot voltage may be outside the CMB operating range. */
+		if (sel == 0 || sel == 0xff)
+			return sel == 0 ? 800000 : 0;
+		if (sel >= 0xc0)
+			return 1210000 + (sel - 0xc0) * 10000;
+		return 250000 + (sel - 1) * 5000;
+	}
 
 	if (strncmp(reg->supply_name, "adcdc", 5) == 0) {
 		val[0] = 0x0;
@@ -758,7 +811,14 @@ static rt_err_t regulator_independ_set_voltage(struct rt_regulator_node *reg, in
 	/* regulator index */
 	index = reg->param->index;
 
-	if (strncmp(reg->supply_name, "adcdc", 5) == 0) {
+	if (desc == p3_regulator_descs) {
+		if (index != EXTERN_LEAF_A100 && index != EXTERN_LEAF_X100)
+			return -RT_EINVAL;
+		if (reg->param->min_uvolt && min_uvolt < reg->param->min_uvolt)
+			min_uvolt = reg->param->min_uvolt;
+		if (reg->param->max_uvolt && max_uvolt > reg->param->max_uvolt)
+			max_uvolt = reg->param->max_uvolt;
+	} else if (strncmp(reg->supply_name, "adcdc", 5) == 0) {
 		val[0] = 0x0;
 		if (sr->is_2p0)
 			val[1] = 0x0;  /* 2p0: rails merged, always select rail0 */
@@ -875,6 +935,33 @@ static rt_err_t regulator_independ_set_voltage(struct rt_regulator_node *reg, in
 
 	sel = regulator_map_voltage_linear_range(&desc[index], min_uvolt, max_uvolt);
 	if (sel >= 0) {
+		if (desc == p3_regulator_descs) {
+			int old_uv, new_uv, delta_uv, back;
+
+			old_uv = regulator_independ_get_voltage(reg);
+			if (old_uv < 0)
+				return old_uv;
+			new_uv = regulator_desc_list_voltage_linear_range(&desc[index], sel);
+			if (old_uv == new_uv)
+				return RT_EOK;
+
+			/* P3 uses a single data byte. The next register is VOUT1. */
+			val[0] = desc[index].vsel_reg;
+			val[1] = sel;
+			msgs[0].addr = sr->slave_addr;
+			msgs[0].flags = RT_I2C_WR;
+			msgs[0].buf = val;
+			msgs[0].len = 2;
+			if (rt_i2c_transfer(sr->handle_driver, msgs, 1) != 1)
+				return -RT_EIO;
+
+			delta_uv = new_uv > old_uv ? new_uv - old_uv : old_uv - new_uv;
+			rt_hw_us_delay(DIV_ROUND_UP(delta_uv, P3_MIN_SLEW_UV_PER_US) +
+				       P3_SETTLE_US);
+			back = p3_read_byte(sr, desc[index].vsel_reg);
+			return back == sel ? RT_EOK : -RT_EIO;
+		}
+
 		sel <<= ffs(desc[index].vsel_msk) - 1;
 
 		msgs[0].addr  = sr->slave_addr;
